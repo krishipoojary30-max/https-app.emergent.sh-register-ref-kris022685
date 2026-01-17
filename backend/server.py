@@ -288,20 +288,29 @@ async def get_chats(current_user: dict = Depends(get_current_user)):
         {'_id': 0}
     ).to_list(1000)
     
-    # Get participant details for each chat
+    # Optimize: Batch fetch all unique user IDs in one query (fixes N+1 problem)
+    user_ids = set()
+    for chat in chats:
+        user_ids.update(chat['participant_ids'])
+    
+    # Single query to fetch all users
+    users = await db.users.find(
+        {'id': {'$in': list(user_ids)}},
+        {'_id': 0, 'password_hash': 0}
+    ).to_list(1000)
+    
+    # Create user lookup dictionary
+    user_map = {u['id']: u for u in users}
+    
+    # Map users to chats
     for chat in chats:
         if chat.get('type') == 'direct':
             other_user_id = [uid for uid in chat['participant_ids'] if uid != current_user['id']][0]
-            other_user = await db.users.find_one({'id': other_user_id}, {'_id': 0, 'password_hash': 0})
-            if other_user:
-                chat['other_user'] = other_user
+            if other_user_id in user_map:
+                chat['other_user'] = user_map[other_user_id]
         else:
             # For groups, get all participants
-            participants = await db.users.find(
-                {'id': {'$in': chat['participant_ids']}},
-                {'_id': 0, 'password_hash': 0}
-            ).to_list(100)
-            chat['participants'] = participants
+            chat['participants'] = [user_map[uid] for uid in chat['participant_ids'] if uid in user_map]
     
     # Sort by last message time
     def get_sort_key(chat):
