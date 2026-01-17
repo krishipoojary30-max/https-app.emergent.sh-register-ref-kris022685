@@ -304,7 +304,17 @@ async def get_chats(current_user: dict = Depends(get_current_user)):
             chat['participants'] = participants
     
     # Sort by last message time
-    chats.sort(key=lambda x: x.get('last_message_time', x.get('created_at', '')), reverse=True)
+    def get_sort_key(chat):
+        last_msg_time = chat.get('last_message_time')
+        created_at = chat.get('created_at')
+        if last_msg_time:
+            return last_msg_time
+        elif created_at:
+            return created_at
+        else:
+            return ''
+    
+    chats.sort(key=get_sort_key, reverse=True)
     
     return chats
 
